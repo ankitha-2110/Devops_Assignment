@@ -1,0 +1,94 @@
+trigger:
+- main
+
+pool: Assignment
+
+stages:
+
+- stage: Sonar
+  displayName: "Build & Push Docker Image"
+  jobs:
+  - job: Build
+    steps:
+      - task: SonarQubePrepare@7
+        inputs:
+          SonarQube: 'SonarQube'
+          scannerMode: 'cli'
+          configMode: 'manual'
+          cliProjectKey: 'Assignment_Assignment_10de91d8-1874-4e5c-aaf9-0e40c4638ff4'
+          cliProjectName: 'Assignment'
+          cliSources: '.'
+
+      - task: SonarQubeAnalyze@7
+        inputs:
+          jdkversion: 'JAVA_HOME_21_X64'
+
+      - task: SonarQubePublish@7
+        inputs:
+          pollingTimeoutSec: '300'
+
+      - task: NexusIqPipelineTask@2
+        inputs:
+          nexusIqService: 'Nexus'
+          applicationId: 'assignment'
+          stage: 'Build'
+
+- stage: build
+  displayName: "Build & Push Docker Image"
+  jobs:
+  - job: Build
+    steps:
+      - task: Maven@4
+        displayName: "Maven Compile"
+        inputs:
+          mavenPomFile: 'pom.xml'
+          goals: 'compile'
+
+      - task: Maven@4
+        displayName: "Maven Test"
+        inputs:
+          mavenPomFile: 'pom.xml'
+          goals: 'test'
+
+      - task: Maven@4
+        displayName: "Maven Package"
+        inputs:
+          mavenPomFile: 'pom.xml'
+          goals: 'package'
+
+      - task: Docker@2
+        inputs:
+          containerRegistry: 'ACR'
+          command: 'login'
+
+      - task: Docker@2
+        inputs:
+          containerRegistry: 'ACR'
+          repository: 'assignment-app'
+          command: 'buildAndPush'
+          Dockerfile: '**/Dockerfile'
+          tags: '$(Build.BuildId)'
+
+      - script: |
+          trivy image --exit-code 1 --severity HIGH,CRITICAL assignmentclusterregistry.azurecr.io/assignment-app:$(Build.BuildId)
+        displayName: 'Run Trivy Scan'
+
+
+- stage: Deploy
+  displayName: "Deploy to AKS"
+  dependsOn: Build
+  jobs:
+  - job: Deploy
+    steps:
+      - task: Kubernetes@1
+        inputs:
+          connectionType: 'Azure Resource Manager'
+          azureSubscriptionEndpoint: 'ADO'
+          azureResourceGroup: 'Assignment'
+          kubernetesCluster: 'assignment-cluster'
+          namespace: 'app'
+          command: 'apply'
+          useConfigurationFile: true
+          configuration: 'k8s-manifest.yaml'
+          secretType: 'dockerRegistry'
+          containerRegistryType: 'Azure Container Registry'
