@@ -6,7 +6,7 @@ pool: Assignment
 stages:
 
 - stage: Sonar
-  displayName: "Build & Push Docker Image"
+  displayName: "Sonar"
   jobs:
   - job: Build
     steps:
